@@ -23,6 +23,8 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[character]);
   const chapterUrl = id => `chapter.html?c=${id}`;
+  const topicUrl = (id, topic) => `${chapterUrl(id)}#${topic}`;
+  const topicPracticeUrl = (id, topic) => `quiz.html?c=${id}&topic=${topic}`;
   const questionUrl = question => `quiz.html?c=${question.chapter}&q=${question.id}`;
   const chapterNumber = id => String(id).padStart(2, "0");
   const chapterMark = id => id === 8 ? "教材拓展 · CH 08" : `CHAPTER ${chapterNumber(id)}`;
@@ -145,9 +147,16 @@
     const onOpen = document.querySelector(".search-open");
     const chapters = N.chapters.map(item => ({ title: item.title, detail: chapterMark(item.id), key: [item.title, item.english, ...item.tags].join(" "), href: chapterUrl(item.id) }));
     const entries = chapters.concat(
-      N.lessons.flatMap((lesson, id) => lesson.sections.map(topic => ({
-        title: topic.title, detail: N.chapters[id].title, key: `${topic.title} ${topic.body.replace(/<[^>]+>/g, " ")}`, href: `${chapterUrl(id)}#${topic.id}`
-      }))),
+      N.lessons.flatMap((lesson, id) => [
+        ...lesson.sections.map(topic => ({
+          title: topic.title, detail: `${N.chapters[id].title} · ${topic.number}`,
+          key: `${topic.title} ${topic.takeaway} ${topic.body.replace(/<[^>]+>/g, " ")}`, href: topicUrl(id, topic.id)
+        })),
+        ...lesson.glossary.map(([term, meaning], index) => ({
+          title: term, detail: `${N.chapters[id].title} · 术语卡片`,
+          key: `${term} ${meaning}`, href: topicUrl(id, `term-${index}`)
+        }))
+      ]),
       N.questions.map(q => ({ title: q.title, detail: `第 ${q.chapter} 章 · ${N.types[q.type]}`, key: `${q.title} ${q.prompt.replace(/<[^>]+>/g, " ")} ${q.kind === "book" ? "P" + q.ref : ""}`, href: questionUrl(q) }))
     );
     const render = () => {
@@ -198,13 +207,22 @@
       ["✓", "violet", N.questions.length, "分类练习"],
       ["⌁", "teal", N.lessons.length, "交互实验"]
     ];
+    const examTopics = [
+      [1, "delay", "时延与吞吐", "分清 L/R 与距离 ÷ 传播速度"],
+      [2, "http", "HTTP 往返", "先数 DNS、握手和对象请求"],
+      [3, "tcp", "TCP 序号与确认", "找下一个期待的字节"],
+      [4, "addressing", "最长前缀与子网", "圈匹配位、对齐地址块"],
+      [5, "routing", "最短路径填表", "记录已确定点、代价与前驱"],
+      [6, "web-request", "跨层网页请求", "写清逐跳的 IP 与 MAC"],
+      [7, "wifi", "802.11 竞争", "从侦听、退避写到确认"]
+    ];
     main.innerHTML = `
       <section class="hero" aria-labelledby="welcome">
         <img class="hero-img" src="assets/network-hero.webp" alt="" width="1230" height="820" fetchpriority="high">
         <div class="hero-copy">
           <div class="hero-eyebrow">自顶向下方法 · 第 8 版</div>
           <h1 id="welcome">计算机网络<span>复习指南</span></h1>
-          <p>从一次网页请求走遍协议栈。逐章梳理知识，操作网络实验，再用作业变式和历年题备战期末。</p>
+          <p>先看每章要会什么，再跟例题推一遍。用随堂自测和章末练习检查哪些知识需要回看。</p>
           <div class="actions"><a class="button primary" href="${chapterUrl(resume?.id ?? 0)}">${resume ? "继续复习" : "开始复习"} <span aria-hidden="true">→</span></a>
           <a class="button secondary" href="quiz.html">进入题库</a></div>
         </div>
@@ -212,8 +230,15 @@
       <div class="overview-stat" aria-label="复习资源概览">
         ${metrics.map(([icon, tone, value, label]) => `<div class="metric ${tone}"><span class="metric-icon" aria-hidden="true">${icon}</span><div><strong class="metric-value">${value}</strong><span class="metric-name">${label}</span></div></div>`).join("")}
       </div>
+      <section class="exam-topics" aria-labelledby="exam-topics-title">
+        <div class="section-title"><div><h2 id="exam-topics-title">考前重点</h2><p>从不会做的题型入手，直接回到对应讲解。</p></div>
+        <a class="text-link" href="chapter.html?c=0#scope">期末范围 <span aria-hidden="true">→</span></a></div>
+        <div class="exam-topics-grid">${examTopics.map(([id, topic, title, summary]) => `
+          <a class="panel exam-topic" href="${topicUrl(id, topic)}"><strong>${title}</strong><small>${summary}</small></a>`).join("")}
+          <a class="panel exam-topic exam-mock" href="quiz.html?mode=mock"><strong>期末模拟 <span aria-hidden="true">→</span></strong><small>概念、计算、图表与跨层分析</small></a></div>
+      </section>
       <section id="chapters" aria-labelledby="chapters-title">
-        <div class="section-title"><div><h2 id="chapters-title">章节目录</h2><p>从导论到无线网络，按课堂顺序复习。</p></div><a class="text-link" href="chapter.html?c=0#scope">期末范围 <span aria-hidden="true">→</span></a></div>
+        <div class="section-title"><div><h2 id="chapters-title">章节目录</h2><p>从导论到无线网络，按课堂顺序复习。</p></div></div>
         <div class="chapter-grid">${N.chapters.slice(0, 8).map(item => `
           <a class="chapter-card ${item.tone}" href="${chapterUrl(item.id)}">
             <div class="chapter-card-head"><span class="card-icon" aria-hidden="true">${item.icon}</span><span class="chapter-marker">${chapterMark(item.id)}</span></div>
@@ -227,16 +252,49 @@
       </section>${footer()}`;
   }
 
+  function revealAnswer(prompt, answer, label = "核对答案") {
+    return `<p>${prompt}</p><details class="answer-reveal"><summary>${label}</summary><p>${answer}</p></details>`;
+  }
+
   function chapterPage() {
     const item = chapter;
     const lesson = N.lessons[item.id];
     state.last = item.id;
     save();
     document.title = `${item.title} · NetLab`;
-    const toc = [["lab", "交互实验"], ...lesson.sections.map(topic => [topic.id, topic.title]), ["transfer", "跨学科应用"], ["practice", "本章练习"]];
+    const core = lesson.sections.filter(topic => !topic.extension);
+    const extensions = lesson.sections.filter(topic => topic.extension);
+    const toc = [
+      ...core.map(topic => [topic.id, topic.title]),
+      ["glossary", "术语卡片"], ["summary", "本章小结"], ["practice", "章末练习"],
+      ...extensions.map(topic => [topic.id, `${topic.number} 拓展`])
+    ];
     const questions = N.questions.filter(q => q.chapter === item.id);
-    const featured = ["slide", "book", "past", "classic", "project"].map(kind => questions.find(q => q.kind === kind)).filter(Boolean);
-    const [caseTitle, caseText, caseExample] = lesson.application;
+    const { title, situation, prompt, answer } = lesson.application;
+    const { lab } = lesson;
+    const labMarkup = `<section class="topic-lab" id="lab" aria-labelledby="lab-title">
+      <h3 id="lab-title">交互实验 · ${lab.title}</h3><p class="experiment-task">${lab.task}</p>
+      <div class="lab" id="lab-content"></div>
+      <div class="experiment-check">${revealAnswer(...lab.check, "核对观察")}</div>
+    </section>`;
+    const topicMarkup = topic => `<section class="panel article learning-section" id="${topic.id}">
+      <h2><span class="topic-number">${topic.number}</span>${topic.title}${topic.extension ? '<span class="pill violet">拓展</span>' : ""}</h2>
+      <p class="topic-takeaway">${topic.takeaway}</p>
+      <div class="article-body">${topic.body}</div>
+      ${lab.topic === topic.id ? labMarkup : ""}
+      <aside class="topic-check">
+        <h3>随堂自测</h3>${revealAnswer(...topic.check)}
+        <a class="button secondary topic-drill" href="${topicPracticeUrl(item.id, topic.id)}">做本节 ${topic.questions.length} 道练习 <span aria-hidden="true">→</span></a>
+      </aside>
+      <p class="topic-reference small muted">${topic.ref}</p>
+    </section>`;
+    const typeLinks = Object.entries(N.types).map(([key, label]) => {
+      const count = questions.filter(q => q.type === key).length;
+      return count ? `<a class="pill" href="quiz.html?c=${item.id}&type=${key}">${label} · ${count}</a>` : "";
+    }).join("");
+    const sourceLinks = Object.entries(N.kinds).map(([key, label]) =>
+      questions.some(q => q.kind === key) ? `<a class="pill neutral" href="quiz.html?c=${item.id}&kind=${key}">${label}</a>` : ""
+    ).join("");
     const homeworkLinks = item.homework ? `
       <div class="assignment-preview">
         <h3>课件指定作业</h3>
@@ -247,38 +305,49 @@
     main.innerHTML = `
       <header class="chapter-top ${item.tone}">
         <span class="chapter-marker">${chapterMark(item.id)} · ${item.english}</span>
-        <h1>${item.title}</h1><p>${lesson.question}</p>
-        <div class="chip-row">${item.tags.map(tag => `<span class="pill">${tag}</span>`).join("")}</div>
+        <h1>${item.title}</h1><p class="chapter-question">${lesson.question}</p>
+        <p class="chapter-overview">${lesson.overview}</p>
+        <section class="chapter-objectives" id="objectives" aria-labelledby="objectives-title">
+          <h2 id="objectives-title">本章要会</h2>
+          <ul>${lesson.objectives.map(([id, prompt]) => `<li><a href="#${id}">${prompt} <span aria-hidden="true">→</span></a></li>`).join("")}</ul>
+        </section>
       </header>
       <nav class="local-nav" aria-label="章节快捷导航">
-        <a href="#lab">交互实验</a><a href="#${lesson.sections[0].id}">知识讲解</a><a href="#transfer">跨学科应用</a><a href="#practice">本章练习</a>
+        <a href="#${core[0].id}">知识讲解</a><a href="#lab">交互实验</a><a href="#glossary">术语卡片</a><a href="#summary">本章小结</a><a href="#practice">章末练习</a>
+        ${extensions.length ? `<a href="#${extensions[0].id}">课外拓展</a>` : ""}
       </nav>
       <div class="chapter-layout">
         <div class="chapter-flow">
-          <section class="panel article" id="lab" aria-labelledby="lab-title">
-            <h2 id="lab-title">${lesson.lab}</h2><div class="lab" id="lab-content"></div>
-          </section>
-          ${lesson.sections.map(topic => `
-            <section class="panel article" id="${topic.id}"><h2>${topic.title}</h2>
-            <div class="article-body">${topic.body}</div><p class="small muted">${topic.ref}</p></section>`).join("")}
+          ${core.map(topicMarkup).join("")}
           <section class="panel article application-case" id="transfer">
-            <h2>${caseTitle}</h2><p>${caseText}</p>
-            <details class="derivation"><summary>迁移思考与示例</summary><p>${caseExample}</p></details>
+            <div class="case-label">跨学科应用</div><h2>${title}</h2><p>${situation}</p>
+            <div class="case-question">${revealAnswer(prompt, answer, "查看分析")}</div>
+          </section>
+          <section class="panel article" id="glossary">
+            <h2>术语卡片</h2><p>先用一句话解释，再展开核对。</p>
+            <div class="term-grid">${lesson.glossary.map(([term, meaning], index) => `<details class="term-card" id="term-${index}"><summary>${term}</summary><p>${meaning}</p></details>`).join("")}</div>
+          </section>
+          <section class="panel article" id="summary">
+            <h2>本章小结</h2><ul class="recap-list">${lesson.recap.map(point => `<li>${point}</li>`).join("")}</ul>
           </section>
           <section class="panel article" id="practice">
-            <h2>本章练习 <span class="pill">${questions.length} 道</span></h2>
-            <p>${lesson.focus}</p>
-            <div class="practice-preview">${featured.map(q => `<a href="${questionUrl(q)}"><span class="pill neutral">${N.kinds[q.kind]}</span><strong>${q.title}</strong><span aria-hidden="true">→</span></a>`).join("")}</div>
+            <h2>章末练习 <span class="pill">${questions.length} 道</span></h2>
+            <div class="practice-preview">
+              <div><h3>按知识点练习</h3><div class="chip-row">${lesson.sections.map(topic => `<a class="pill" href="${topicPracticeUrl(item.id, topic.id)}">${topic.title} · ${topic.questions.length}${topic.extension ? "（拓展）" : ""}</a>`).join("")}</div></div>
+              <div><h3>按题型练习</h3><div class="chip-row">${typeLinks}</div></div>
+              <div><h3>按出处练习</h3><div class="chip-row">${sourceLinks}</div></div>
+            </div>
             <a class="button primary" href="quiz.html?c=${item.id}">做本章全部练习 <span aria-hidden="true">→</span></a>
             ${homeworkLinks}
           </section>
+          ${extensions.map(topicMarkup).join("")}
           <nav class="chapter-step" aria-label="切换章节">
             ${item.id > 0 ? `<a class="button secondary" href="${chapterUrl(item.id - 1)}">← ${N.chapters[item.id - 1].title}</a>` : '<a class="button secondary" href="index.html">← 课程总览</a>'}
             ${item.id < 8 ? `<a class="button secondary" href="${chapterUrl(item.id + 1)}">${N.chapters[item.id + 1].title} →</a>` : '<a class="button secondary" href="quiz.html">进入题库 →</a>'}
           </nav>
         </div>
         <aside class="section-rail panel" aria-label="本章目录">
-          <h2>本章导航</h2><ol>${toc.map(([id, label]) => `<li><a href="#${id}">${label}</a></li>`).join("")}</ol>
+          <h2>本章目录</h2><ol>${toc.map(([id, label]) => `<li><a href="#${id}">${label}</a></li>`).join("")}</ol>
           <hr>${sheetLink(item)}<button class="button secondary" id="complete-chapter" type="button"></button>
         </aside>
       </div>${footer()}`;
@@ -321,7 +390,7 @@
           ${N.chapters.slice(0, 8).map(item => `<article id="slides-${item.id}" class="panel source-item">
             <h3>${chapterMark(item.id)} · ${item.title}</h3>
             <p>${displayPdf(item.file, item.start)} · 共 ${item.pages} 页</p>
-            <p>${N.lessons[item.id].sections.map(topic => `<a class="small" href="${chapterUrl(item.id)}#${topic.id}">${escape(topic.title)}</a>`).join(" · ")}</p>
+            <p>${N.lessons[item.id].sections.map(topic => `<a class="small" href="${topicUrl(item.id, topic.id)}">${escape(topic.title)}</a>`).join(" · ")}</p>
             ${item.homework ? `<p id="book-work-${item.id}" class="small"><strong>指定作业 · 课件 PDF 第 ${item.assignmentPage} 页</strong></p>
             <div class="chip-row">${item.homework.map(number => {
               const bookPage = N.bookPages?.[item.id]?.[number] ?? N.bookPages?.[item.id]?.start;
@@ -346,10 +415,12 @@
     if (!location.hash) return;
     let id;
     try { id = decodeURIComponent(location.hash.slice(1)); } catch { return; }
-    document.getElementById(id)?.scrollIntoView({ behavior: "instant" });
+    const target = document.getElementById(id);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    target?.scrollIntoView({ behavior: "instant" });
   }
 
-  N.ui = { params, main, state, save, escape, sourceLine, chapterUrl, footer };
+  N.ui = { params, main, state, save, escape, sourceLine, chapterUrl, topicUrl, footer };
   shell();
   if (page === "home") home();
   if (page === "chapter") chapterPage();

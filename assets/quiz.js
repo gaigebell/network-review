@@ -2,7 +2,7 @@
   "use strict";
 
   const N = NetReview;
-  const { params, main, state, save, escape, sourceLine, chapterUrl, footer } = N.ui;
+  const { params, main, state, save, escape, sourceLine, chapterUrl, topicUrl, footer } = N.ui;
   const objectiveTypes = ["single", "multi", "judge", "fill", "calc"];
   const isObjective = q => objectiveTypes.includes(q.type);
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -86,6 +86,11 @@
       ${q.explanation}</div></details>`;
   }
 
+  function lessonLink(q) {
+    const topic = N.questionTopics.get(q.id);
+    return `<p class="question-lesson"><a class="text-link" href="${topicUrl(q.chapter, topic.id)}">回看讲解 · ${escape(topic.title)} <span aria-hidden="true">→</span></a></p>`;
+  }
+
   function panels() {
     return '<div class="quiz-layout"><div id="question-slot"></div><aside class="quiz-map panel" id="question-map" aria-label="题号导航"></aside></div>';
   }
@@ -122,11 +127,11 @@
     node.textContent = content;
   }
 
-  function choose(name, caption, choices, defaultValue) {
-    return `<label class="filter-label">${caption}<select name="${name}">
-      ${choices.map(([value, text]) => `<option value="${escape(value)}"${value === defaultValue ? " selected" : ""}>${escape(text)}</option>`).join("")}
-      </select></label>`;
-  }
+  const options = (choices, selected) => choices.map(([value, text]) =>
+    `<option value="${escape(value)}"${value === selected ? " selected" : ""}>${escape(text)}</option>`
+  ).join("");
+  const choose = (name, caption, choices, selected) =>
+    `<label class="filter-label">${caption}<select name="${name}">${options(choices, selected)}</select></label>`;
 
   function practice() {
     const missed = params.get("mode") === "missed";
@@ -134,10 +139,11 @@
     const drafts = new Map();
     main.innerHTML = `
       <header class="page-heading"><h1>${missed ? "错题回顾" : "题库练习"}</h1>
-      <p>${missed ? "重做上次答错或自评待加强的题目。再次答对即可从错题中移除。" : "按章节、题型或出处做题。客观题即时判分，主观题可对照参考答案自评。"}</p>
+      <p>${missed ? "重做上次答错或自评待加强的题目。再次答对即可从错题中移除。" : "从知识点、题型或出处选题。答题后可核对解析并回到对应一节。"}</p>
       <div class="actions">${missed ? '<a class="button secondary" href="quiz.html">返回全部题库</a>' : '<a class="button primary" href="quiz.html?mode=mock">开始期末模拟 →</a><a class="button secondary" href="quiz.html?mode=missed">查看错题</a>'}</div></header>
       <form class="quiz-filters panel" id="quiz-filters">
         ${choose("c", "章节", [["", "全部章节"], ...N.chapters.map(ch => [String(ch.id), `第 ${ch.id} 章 · ${ch.title}`])], params.get("c") ?? (direct ? String(direct.chapter) : ""))}
+        ${choose("topic", "知识点", [], "")}
         ${choose("type", "题型", [["", "全部题型"], ...Object.entries(N.types)], params.get("type") ?? "")}
         ${choose("kind", "出处", [["", "全部来源"], ...Object.entries(N.kinds)], params.get("kind") ?? "")}
         ${choose("level", "难度", [["", "全部难度"], ...levels.map(level => [level, level])], params.get("level") ?? "")}
@@ -147,14 +153,25 @@
     const map = document.querySelector("#question-map");
     const filter = document.querySelector("#quiz-filters");
     const count = document.querySelector("#quiz-count");
+    const chapterSelect = filter.elements.namedItem("c");
+    const topicSelect = filter.elements.namedItem("topic");
+    const selectedLesson = () => chapterSelect.value === "" ? null : N.lessons[Number(chapterSelect.value)];
     let pool = [];
     let index = 0;
 
+    function refreshTopics(selected = "") {
+      const sections = selectedLesson()?.sections ?? [];
+      topicSelect.disabled = sections.length === 0;
+      const fallback = sections.length ? "全部知识点" : "先选章节";
+      const choices = [["", fallback], ...sections.map(topic => [topic.id, `${topic.number} ${topic.title}`])];
+      topicSelect.innerHTML = options(choices, selected);
+    }
+
     function route(q) {
       const url = new URL(location.href);
-      for (const [key, value] of new FormData(filter)) {
-        if (value) url.searchParams.set(key, value);
-        else url.searchParams.delete(key);
+      for (const { name, value, disabled } of filter.querySelectorAll("select")) {
+        if (value && !disabled) url.searchParams.set(name, value);
+        else url.searchParams.delete(name);
       }
       if (q) url.searchParams.set("q", q.id);
       else url.searchParams.delete("q");
@@ -176,8 +193,11 @@
 
     function filterQuestions(prefer = "") {
       const f = new FormData(filter);
-      pool = N.questions.filter(q => (!missed || state.answers[q.id]?.status === "incorrect") &&
-        (!f.get("c") || String(q.chapter) === f.get("c")) && (!f.get("type") || q.type === f.get("type")) &&
+      const lesson = selectedLesson();
+      const selectedTopics = lesson?.sections.filter(topic => !topicSelect.value || topic.id === topicSelect.value);
+      const candidates = selectedTopics ? selectedTopics.flatMap(topic => topic.questions.map(id => questionById.get(id))) : N.questions;
+      pool = candidates.filter(q => (!missed || state.answers[q.id]?.status === "incorrect") &&
+        (!f.get("type") || q.type === f.get("type")) &&
         (!f.get("kind") || q.kind === f.get("kind")) && (!f.get("level") || q.level === f.get("level")));
       index = Math.max(0, pool.findIndex(q => q.id === prefer));
       render();
@@ -204,7 +224,7 @@
         </form>${explanation(q)}
         ${isObjective(q) ? "" : `<div class="actions self-actions" hidden style="margin-top:10px">
           <button type="button" class="button primary" data-self="correct">已掌握</button><button type="button" class="button secondary" data-self="incorrect">加入错题</button></div>`}
-        <p class="question-source muted">${sourceLine(q)}</p>${pager(index, pool.length)}
+        ${lessonLink(q)}<p class="question-source muted">${sourceLine(q)}</p>${pager(index, pool.length)}
       </article>`;
       const form = slot.querySelector("form");
       const feedback = form.querySelector(".feedback");
@@ -265,11 +285,16 @@
     map.addEventListener("click", event => move(event, "jump"));
     slot.addEventListener("click", event => move(event, "move"));
     filter.addEventListener("submit", event => event.preventDefault());
-    filter.addEventListener("change", () => filterQuestions(pool[index]?.id));
+    filter.addEventListener("change", event => {
+      if (event.target === chapterSelect) refreshTopics();
+      filterQuestions(pool[index]?.id);
+    });
     filter.querySelector("#quiz-clear").addEventListener("click", () => {
       for (const select of filter.querySelectorAll("select")) select.value = "";
+      refreshTopics();
       filterQuestions();
     });
+    refreshTopics(params.get("topic") ?? "");
     filterQuestions(direct?.id);
   }
 
@@ -366,7 +391,7 @@
         ${chips(q, q.points)}<h2 tabindex="-1">第 ${index + 1} 题 · ${q.title}</h2><div class="question-prompt">${q.prompt}</div>
         <form class="question-form" id="mock-answer">${fields(q, current.answers[q.id], !active())}</form>
         ${active() ? "" : `<p class="feedback ${points === undefined ? "neutral" : points === q.points ? "correct" : "incorrect"}">${result}${answered(q) ? "" : " · 未作答"}</p>
-          ${explanation(q, true)}<p class="question-source muted">${sourceLine(q)}</p>
+          ${explanation(q, true)}${lessonLink(q)}<p class="question-source muted">${sourceLine(q)}</p>
           ${subjective ? `<form id="mock-grade" class="mock-score-form" style="margin-top:10px">
             <label class="filter-label">本题自评（满分 ${q.points}）<input class="entry" name="points" type="number" min="0" max="${q.points}" step="1" required value="${points ?? ""}"></label>
             <button type="submit" class="button primary">保存得分</button>
